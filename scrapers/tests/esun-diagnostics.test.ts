@@ -73,6 +73,8 @@ describe('esun-diagnostics', () => {
       '  - retrying click action',
     ].join('\n'))
     assert.equal(pointerInterceptor(error), '<div class="mask-####">導覽 #/#</div> intercepts pointer events')
+    const colored = new Error('locator.click: Timeout\nCall log:\n\x1B[2m    - <svg class="driver-overlay">…</svg> intercepts pointer events\x1B[22m')
+    assert.equal(pointerInterceptor(colored), '<svg class="driver-overlay">…</svg> intercepts pointer events', '要拿掉 ANSI 色碼')
     assert.equal(pointerInterceptor(new Error('page.waitForURL: Timeout 15000ms exceeded.')), null)
     assert.equal(pointerInterceptor('not an error'), null)
   })

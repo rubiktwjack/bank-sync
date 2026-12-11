@@ -5,6 +5,7 @@ import type { Browser, Page } from 'playwright'
 import { createStealthChromium } from '../src/browser-launcher.js'
 import { EsunScraper } from '../src/banks/esun.js'
 import { ESUN_SELECTORS, matchApi, type EsunApiKey } from '../src/banks/esun-api.js'
+import { pointerInterceptor } from '../src/banks/esun-diagnostics.js'
 import type { BankCredentials } from '../src/types.js'
 
 // 用 page.route 把玉山網址導到本機的 fake-site.html 與假資料 API，不連真的網銀
@@ -52,18 +53,23 @@ async function openFakeSite(page: Page, loginCodes: string[], variant?: string):
   return site
 }
 
-/** 執行 fn 期間攔截 console.warn（logger.warn 走這裡），回傳收到的訊息 */
-async function captureWarnings(fn: () => Promise<void>): Promise<string[]> {
-  const warnings: string[] = []
-  const originalWarn = console.warn
-  console.warn = (...args: unknown[]) => { warnings.push(args.join(' ')) }
+/** 執行 fn 期間攔截指定的 console 方法，回傳收到的訊息 */
+async function captureConsole(methods: Array<'log' | 'warn'>, fn: () => Promise<void>): Promise<string[]> {
+  const messages: string[] = []
+  const originals = methods.map((m) => [m, console[m]] as const)
+  for (const m of methods) console[m] = (...args: unknown[]) => { messages.push(args.join(' ')) }
   try {
     await fn()
   } finally {
-    console.warn = originalWarn
+    for (const [m, original] of originals) console[m] = original
   }
-  return warnings
+  return messages
 }
+
+/** logger.warn 的訊息 */
+const captureWarnings = (fn: () => Promise<void>) => captureConsole(['warn'], fn)
+/** logger.info 與 logger.warn 的訊息 */
+const captureLogs = (fn: () => Promise<void>) => captureConsole(['log', 'warn'], fn)
 
 describe('玉山爬蟲（新版網銀 fake site）', () => {
   let browser: Browser
@@ -149,6 +155,58 @@ describe('玉山爬蟲（新版網銀 fake site）', () => {
     } finally {
       await fullStealth.close()
     }
+  })
+
+  it('Bug 再現：新手導覽（driver.js）沒關時，點信用卡分頁會被全螢幕 SVG 遮罩擋住', async () => {
+    const page = await newPage()
+    await openFakeSite(page, ['0000'])
+    await page.evaluate("document.getElementById('home').hidden = false; showGuide({ escape: true, closeButton: true })")
+    const error = await page.getByRole('tab', { name: ESUN_SELECTORS.creditCardTab }).first()
+      .click({ timeout: 1500 }).then(() => null, (e: unknown) => e)
+    // Playwright 回報的可能是 <svg class="driver-overlay"> 本身，或它裡面的 <path …> from <svg …>
+    assert.match(pointerInterceptor(error) ?? '', /driver-overlay.*intercepts pointer events/)
+    await page.context().close()
+  })
+
+  it('新手導覽可按 Escape 關：關掉後取得額度與外幣', async () => {
+    const page = await newPage()
+    await openFakeSite(page, ['0000'], 'driver-tour')
+    const scraper = new EsunScraper()
+    const logs = await captureLogs(async () => {
+      assert.equal(await scraper.login(page, CREDENTIALS), true)
+    })
+    assert.ok(logs.some((l) => l.includes('關閉新手導覽（Escape）')), logs.join('\n'))
+    assert.equal(await page.evaluate('window.__guideClicks'), 0, 'Escape 能關就不用點按鈕')
+    assert.equal((await scraper.scrapeCreditCards())[0].creditLimit, 100000)
+    assert.deepEqual((await scraper.scrapeForeignDeposits(page)).map((f) => f.currency), ['USD', 'JPY', 'CNY'])
+    await page.context().close()
+  })
+
+  it('新手導覽 Escape 關不掉：一路按下一步到完成', async () => {
+    const page = await newPage()
+    await openFakeSite(page, ['0000'], 'driver-tour-steps')
+    const scraper = new EsunScraper()
+    const logs = await captureLogs(async () => {
+      assert.equal(await scraper.login(page, CREDENTIALS), true)
+    })
+    assert.ok(logs.some((l) => l.includes('關閉新手導覽（按了 3 次按鈕）')), logs.join('\n'))
+    assert.equal((await scraper.scrapeCreditCards())[0].creditLimit, 100000)
+    await page.context().close()
+  })
+
+  it('新手導覽怎麼按都關不掉：點到上限就停，log 診斷後繼續（台幣仍取得）', async () => {
+    const page = await newPage()
+    await openFakeSite(page, ['0000'], 'driver-tour-stuck')
+    const scraper = new EsunScraper()
+    const logs = await captureLogs(async () => {
+      assert.equal(await scraper.login(page, CREDENTIALS), true)
+    })
+    assert.equal(await page.evaluate('window.__guideClicks'), 15, '最多點 15 次')
+    const stuck = logs.find((l) => l.includes('新手導覽關不掉')) ?? ''
+    assert.match(stuck, /"overlay":"svg\.driver-overlay\.driver-overlay-animated"/)
+    assert.match(stuck, /新版網銀導覽 #\/#/)
+    assert.equal((await scraper.scrapeDeposits()).length, 2)
+    await page.context().close()
   })
 
   it('首頁被非 dialog 的遮罩蓋住：log 指出擋住點擊的元素與遮罩按鈕，不會整個登入失敗', async () => {

@@ -19,6 +19,22 @@ import { PageDiagnostics, describePage, maskDigits, pointerInterceptor } from '.
 const LOGIN_TIMEOUT = 30000
 const PAGE_TIMEOUT = 15000
 const POPUP_APPEAR_TIMEOUT = 3000
+const GUIDE_APPEAR_TIMEOUT = 1500
+const GUIDE_CLOSE_TIMEOUT = 1000
+const GUIDE_MAX_CLICKS = 15
+
+/**
+ * 頁面上是否有新手導覽：driver.js 的 class，或蓋滿畫面的 fixed SVG（class 改名時的備援）。
+ * 寫成字串交給 page.evaluate，避免 tsx 替函式加上瀏覽器裡沒有的 __name。
+ */
+const GUIDE_PRESENT_SCRIPT = `(() => {
+  const g = ${JSON.stringify({ overlay: SEL.guide.overlay, popover: SEL.guide.popover, body: SEL.guide.activeBodyClass })}
+  if (document.querySelector(g.overlay + ', ' + g.popover) || document.body.classList.contains(g.body)) return true
+  return Array.from(document.querySelectorAll('svg')).some((svg) => {
+    const rect = svg.getBoundingClientRect()
+    return getComputedStyle(svg).position === 'fixed' && rect.width >= innerWidth * 0.9 && rect.height >= innerHeight * 0.9
+  })
+})()`
 
 /**
  * 玉山銀行爬蟲（2026-09-22 新版個人網路銀行）
@@ -135,8 +151,8 @@ export class EsunScraper extends BaseScraper {
     logger.info(`[玉山銀行] 點擊存款總覽（class="${buttonClass}"）`)
     await button.click({ timeout: PAGE_TIMEOUT })
     await page.waitForURL(/\/deposit-summary\//, { timeout: PAGE_TIMEOUT })
-    // 全新瀏覽器（CI）進到存款頁可能另有提示窗；已知的安全按鈕會關掉，其他只記標題
-    await this.dismissLoginPopups(page)
+    // 全新瀏覽器（CI）進到存款頁可能另有提示窗或導覽
+    await this.dismissOverlays(page)
   }
 
   // ─── 登入流程 ───
@@ -165,7 +181,7 @@ export class EsunScraper extends BaseScraper {
 
   /** 關掉登入提示，再點首頁「信用卡」頁籤取得額度（失敗不影響其他資料） */
   private async loadHomeExtras(page: Page): Promise<void> {
-    await this.dismissLoginPopups(page)
+    await this.dismissOverlays(page)
     try {
       const tab = page.getByRole('tab', { name: SEL.creditCardTab }).first()
       await tab.waitFor({ timeout: PAGE_TIMEOUT })
@@ -178,6 +194,55 @@ export class EsunScraper extends BaseScraper {
   }
 
   /** 只按已知安全的按鈕（繼續使用原密碼、下次更新）；其他彈窗只記錄，不亂按 */
+  /** 關掉已知的提示窗與新手導覽；未知的只記錄 */
+  private async dismissOverlays(page: Page): Promise<void> {
+    await this.dismissLoginPopups(page)
+    await this.dismissGuideTour(page)
+  }
+
+  /** 新手導覽：先按 Escape，關不掉再按關閉／下一步直到結束（有上限，不會無限點） */
+  private async dismissGuideTour(page: Page): Promise<void> {
+    if (!(await this.waitForGuide(page, true, GUIDE_APPEAR_TIMEOUT))) return
+    await page.keyboard.press('Escape')
+    let clicks = 0
+    while (!(await this.waitForGuide(page, false, GUIDE_CLOSE_TIMEOUT)) && clicks < GUIDE_MAX_CLICKS) {
+      const button = this.guideButton(page)
+      if (!(await button.isVisible().catch(() => false))) break
+      await button.click({ timeout: GUIDE_CLOSE_TIMEOUT }).catch(() => {})
+      clicks++
+    }
+    if (await this.waitForGuide(page, false, GUIDE_CLOSE_TIMEOUT)) {
+      logger.info(`[玉山銀行] 關閉新手導覽（${clicks === 0 ? 'Escape' : `按了 ${clicks} 次按鈕`}）`)
+    } else {
+      logger.warn(`[玉山銀行] 新手導覽關不掉（按了 ${clicks} 次）：${await this.guideText(page)}｜${await describePage(page)}`)
+    }
+  }
+
+  /** 導覽框的文字（含按鈕），數字遮蔽 */
+  private async guideText(page: Page): Promise<string> {
+    const text = await page.locator(SEL.guide.popover).first().innerText({ timeout: GUIDE_CLOSE_TIMEOUT }).catch(() => '')
+    return maskDigits(text.replace(/\s+/g, ' ').trim()).slice(0, 80) || '（沒有導覽框文字）'
+  }
+
+  private guideButton(page: Page): Locator {
+    const guide = SEL.guide
+    return page.locator(guide.closeButton)
+      .or(page.locator(guide.nextButton))
+      .or(page.getByRole('button', { name: guide.buttonText }))
+      .filter({ visible: true })
+      .first()
+  }
+
+  /** 輪詢直到導覽出現（present=true）或消失（present=false）；driver.js 有淡入淡出動畫 */
+  private async waitForGuide(page: Page, present: boolean, timeout: number): Promise<boolean> {
+    const deadline = Date.now() + timeout
+    for (;;) {
+      if ((await page.evaluate<boolean>(GUIDE_PRESENT_SCRIPT).catch(() => false)) === present) return true
+      if (Date.now() >= deadline) return false
+      await page.waitForTimeout(200)
+    }
+  }
+
   private async dismissLoginPopups(page: Page): Promise<void> {
     const anySafeButton = page.getByRole('button', { name: new RegExp(SEL.popupSafeButtons.join('|')) })
     await anySafeButton.first().waitFor({ timeout: POPUP_APPEAR_TIMEOUT }).catch(() => {})

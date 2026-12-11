@@ -12,6 +12,11 @@
 <title>玉山個人網路銀行 E.SUN Internet Banking</title>
 <style>
   .overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); z-index: 10; }
+  /* 仿 driver.js v1 的導覽：body 加 driver-active、全螢幕 SVG 遮罩擋住點擊 */
+  .driver-active * { pointer-events: none; }
+  .driver-active .driver-overlay, .driver-active .driver-popover, .driver-active .driver-popover * { pointer-events: auto; }
+  .driver-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 10000; }
+  .driver-popover { position: fixed; top: 40%; left: 40%; z-index: 10001; background: #fff; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -81,8 +86,52 @@
     api('/mib-ccm-portal/ccmB1/ccmB1001/home/getCardOverview')
     if (window.__variant === 'home-overlay') $('guide-mask').hidden = false
     else setTimeout(() => { $('pwd-popup').hidden = false }, 300)
+    // 導覽在密碼提示之後才出現（真實網站約登入後 1~3 秒）
+    const guide = GUIDE_VARIANTS[window.__variant]
+    if (guide) setTimeout(() => showGuide(guide), 800)
   }
   $('skip-guide').onclick = () => { $('guide-mask').hidden = true }
+
+  // 仿 driver.js 導覽。opts.escape：Escape 可關；opts.closeButton：有 × 按鈕；opts.stuck：下一步永遠回到第一步
+  window.__guideClicks = 0
+  function showGuide(opts) {
+    const steps = ['新版網銀導覽 1/3', '新版網銀導覽 2/3', '新版網銀導覽 3/3']
+    let index = 0
+    const svgNS = 'http://www.w3.org/2000/svg'
+    const overlay = document.createElementNS(svgNS, 'svg')
+    overlay.setAttribute('class', 'driver-overlay driver-overlay-animated')
+    const path = document.createElementNS(svgNS, 'path')
+    path.setAttribute('d', `M${innerWidth},0L0,0L0,${innerHeight}L${innerWidth},${innerHeight}L${innerWidth},0Z`)
+    overlay.appendChild(path)
+    const popover = document.createElement('div')
+    popover.className = 'driver-popover'
+    document.body.classList.add('driver-active')
+    document.body.append(overlay, popover)
+    const destroy = () => {
+      overlay.remove(); popover.remove()
+      document.body.classList.remove('driver-active')
+      document.removeEventListener('keyup', onKey)
+    }
+    const onKey = (e) => { if (e.key === 'Escape' && opts.escape) destroy() }
+    const render = () => {
+      const last = index === steps.length - 1
+      popover.innerHTML = (opts.closeButton ? '<button type="button" class="driver-popover-close-btn">×</button>' : '')
+        + `<p>${steps[index]}</p><button type="button" class="driver-popover-next-btn">${last ? '完成' : '下一步'}</button>`
+      popover.querySelector('.driver-popover-next-btn').onclick = () => {
+        window.__guideClicks++
+        if (opts.stuck) { index = 0; render() } else if (last) destroy(); else { index++; render() }
+      }
+      const close = popover.querySelector('.driver-popover-close-btn')
+      if (close) close.onclick = () => { window.__guideClicks++; destroy() }
+    }
+    document.addEventListener('keyup', onKey)
+    render()
+  }
+  const GUIDE_VARIANTS = {
+    'driver-tour': { escape: true, closeButton: true },
+    'driver-tour-steps': { escape: false, closeButton: false },
+    'driver-tour-stuck': { escape: false, closeButton: false, stuck: true },
+  }
 
   $('submit').onclick = () => doLogin(false)
   $('force-login').onclick = () => doLogin(true)

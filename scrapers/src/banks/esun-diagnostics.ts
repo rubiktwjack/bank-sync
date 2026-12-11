@@ -71,7 +71,7 @@ const SNAPSHOT_SCRIPT = `(() => {
   const dialogSelector = '[role="dialog"], [role="alertdialog"], [aria-modal="true"]'
   const describeEl = (el) => {
     if (!el) return null
-    const cls = typeof el.className === 'string' ? el.className.trim().split(/\\s+/).filter(Boolean).slice(0, 3).join('.') : ''
+    const cls = (el.getAttribute('class') || '').trim().split(/\\s+/).filter(Boolean).slice(0, 3).join('.')
     return el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (cls ? '.' + cls : '')
   }
   const overlayAt = (x, y) => {
@@ -143,5 +143,8 @@ async function safeSnapshot(page: Page): Promise<PageSnapshot | { snapshotError:
 export function pointerInterceptor(error: unknown): string | null {
   if (!(error instanceof Error)) return null
   const line = error.message.split('\n').find((l) => l.includes('intercepts pointer events'))
-  return line ? maskDigits(line.trim().replace(/^-\s*/, '')).slice(0, 200) : null
+  if (!line) return null
+  // call log 帶有 ANSI 色碼（例如 \x1B[2m），先拿掉
+  const plain = line.replace(/\x1B\[[0-9;]*m/g, '').trim().replace(/^-\s*/, '')
+  return maskDigits(plain).slice(0, 200)
 }

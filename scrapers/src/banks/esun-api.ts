@@ -47,6 +47,18 @@ export const ESUN_SELECTORS = {
   depositSummaryButton: '存款總覽',
   foreignTab: /外幣/,
   creditCardTab: /信用卡/,
+  /**
+   * 新版網銀的新手導覽（driver.js）：全螢幕 SVG 遮罩擋住所有點擊，全新瀏覽器每次登入都會出現。
+   * 導覽本身不會改任何設定，按關閉或一路「下一步」到「完成」都安全。
+   */
+  guide: {
+    overlay: '.driver-overlay',
+    popover: '.driver-popover',
+    activeBodyClass: 'driver-active',
+    closeButton: '.driver-popover-close-btn',
+    nextButton: '.driver-popover-next-btn',
+    buttonText: /^(略過|跳過|關閉|結束導覽|完成|我知道了|下一步)$/,
+  },
 } as const
 
 export interface EsunApiResponse<T = unknown> {
