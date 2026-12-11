@@ -1,8 +1,5 @@
 import { type Browser, type BrowserContext, type Page } from 'playwright'
-import { chromium } from 'playwright-extra'
-import StealthPlugin from 'puppeteer-extra-plugin-stealth'
-
-chromium.use(StealthPlugin())
+import { createStealthChromium } from './browser-launcher.js'
 import type { BankCredentials, BankScrapedData, ScrapedDeposit, ScrapedForeignDeposit, ScrapedCreditCard, ScrapedLoan } from './types.js'
 import { logger } from './utils/logger.js'
 
@@ -23,6 +20,9 @@ export abstract class BaseScraper {
   abstract readonly bankId: string
   abstract readonly bankName: string
   abstract readonly loginUrl: string
+
+  /** 這家銀行要關掉的 stealth 偽裝（名稱見 puppeteer-extra-plugin-stealth 的 evasions），預設全開 */
+  readonly stealthEvasionsToSkip: readonly string[] = []
 
   protected browser: Browser | null = null
   protected context: BrowserContext | null = null
@@ -67,7 +67,7 @@ export abstract class BaseScraper {
 
     try {
       logger.info(`[${this.bankName}] 啟動瀏覽器...`)
-      this.browser = await chromium.launch({
+      this.browser = await createStealthChromium(this.stealthEvasionsToSkip).launch({
         headless: options.headless,
         channel: 'chrome',
       })

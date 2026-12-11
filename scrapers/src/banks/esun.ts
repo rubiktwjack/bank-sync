@@ -44,6 +44,9 @@ export class EsunScraper extends BaseScraper {
   readonly bankId = 'esun'
   readonly bankName = '玉山銀行'
   readonly loginUrl = 'https://ebank.esunbank.com.tw/'
+  // 存款頁是 micro-frontend，沙箱用 Proxy(document)；這項偽裝會讓 document.createElement 變成唯讀不可重設，
+  // 沙箱一讀就丟 TypeError，存款頁整個載不出來（外幣抓不到）
+  override readonly stealthEvasionsToSkip = ['iframe.contentWindow']
 
   /** 本次登入期間攔截到的 API 回應（同一支 API 只留最新一次） */
   private captured = new Map<EsunApiKey, EsunApiResponse<any>>()

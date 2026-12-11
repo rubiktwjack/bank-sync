@@ -1,7 +1,8 @@
 import { after, before, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { chromium, type Browser, type Page } from 'playwright'
+import type { Browser, Page } from 'playwright'
+import { createStealthChromium } from '../src/browser-launcher.js'
 import { EsunScraper } from '../src/banks/esun.js'
 import { ESUN_SELECTORS, matchApi, type EsunApiKey } from '../src/banks/esun-api.js'
 import type { BankCredentials } from '../src/types.js'
@@ -51,10 +52,24 @@ async function openFakeSite(page: Page, loginCodes: string[], variant?: string):
   return site
 }
 
+/** 執行 fn 期間攔截 console.warn（logger.warn 走這裡），回傳收到的訊息 */
+async function captureWarnings(fn: () => Promise<void>): Promise<string[]> {
+  const warnings: string[] = []
+  const originalWarn = console.warn
+  console.warn = (...args: unknown[]) => { warnings.push(args.join(' ')) }
+  try {
+    await fn()
+  } finally {
+    console.warn = originalWarn
+  }
+  return warnings
+}
+
 describe('玉山爬蟲（新版網銀 fake site）', () => {
   let browser: Browser
 
-  before(async () => { browser = await chromium.launch() })
+  // 與正式執行相同：stealth 開著，只關掉玉山指定的偽裝
+  before(async () => { browser = await createStealthChromium(new EsunScraper().stealthEvasionsToSkip).launch() })
   after(async () => { await browser.close() })
 
   async function newPage(): Promise<Page> {
@@ -116,20 +131,35 @@ describe('玉山爬蟲（新版網銀 fake site）', () => {
     await page.context().close()
   })
 
+  it('Bug 再現：stealth 全開時存款頁的 Proxy(document) 沙箱丟錯，外幣抓不到，診斷記下錯誤與停留路徑', async () => {
+    const fullStealth = await createStealthChromium().launch()
+    try {
+      const page = await (await fullStealth.newContext({ locale: 'zh-TW' })).newPage()
+      await openFakeSite(page, ['0000'])
+      const scraper = new EsunScraper()
+      assert.equal(await scraper.login(page, CREDENTIALS), true)
+
+      const warnings = await captureWarnings(async () => {
+        assert.deepEqual(await scraper.scrapeForeignDeposits(page), [])
+      })
+      const diagnostic = warnings.find((w) => w.includes('外幣頁診斷')) ?? ''
+      assert.match(diagnostic, /createElement/)
+      assert.match(diagnostic, /"path":"\/esb\/deposit"/)
+      assert.ok(warnings.some((w) => w.includes('waitForURL')), '應該卡在等存款總覽頁網址')
+    } finally {
+      await fullStealth.close()
+    }
+  })
+
   it('外幣頁失敗（session 被作廢）：回傳空陣列，log 診斷資訊且不含金額', async () => {
     const page = await newPage()
     await openFakeSite(page, ['0000'], 'kill-session')
     const scraper = new EsunScraper()
     assert.equal(await scraper.login(page, CREDENTIALS), true)
 
-    const warnings: string[] = []
-    const originalWarn = console.warn
-    console.warn = (...args: unknown[]) => { warnings.push(args.join(' ')) }
-    try {
+    const warnings = await captureWarnings(async () => {
       assert.deepEqual(await scraper.scrapeForeignDeposits(page), [])
-    } finally {
-      console.warn = originalWarn
-    }
+    })
 
     const diagnostic = warnings.find((w) => w.includes('外幣頁診斷'))
     assert.ok(diagnostic, '應該印出外幣頁診斷')
