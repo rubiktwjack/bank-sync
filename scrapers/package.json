@@ -6,7 +6,8 @@
   "scripts": {
     "scrape": "tsx src/runner.ts",
     "scrape:dry": "tsx src/runner.ts --dry-run",
-    "fetch-stocks": "tsx src/fetch-stock-prices.ts"
+    "fetch-stocks": "tsx src/fetch-stock-prices.ts",
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "dotenv": "^17.3.1",

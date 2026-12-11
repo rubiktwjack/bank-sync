@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<!--
+  模擬玉山新版個人網路銀行（2026-09-22 改版）的結構，給爬蟲測試用：
+  - 登入欄位只有 name 是固定的，id 每次載入會變；沒有 iframe
+  - 登入 API 回 9005 時跳「重複登入提醒」，按「確定登入」帶 isForceLogin 重送
+  - 登入後首頁自動呼叫台幣存款與信用卡總覽 API，稍後跳「變更密碼提醒」全螢幕遮罩
+  - 「信用卡」頁籤呼叫 getCardSummary；「存款總覽」→「外幣」分頁呼叫外幣 API
+-->
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<title>玉山個人網路銀行 E.SUN Internet Banking</title>
+<style>
+  .overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); z-index: 10; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<form id="login-form">
+  <label for="esb-a11y-form-1796957911769-1">身分證字號/統一編號</label>
+  <input id="esb-a11y-form-1796957911769-1" name="id" type="text" placeholder="請輸入身分證字號/統一編號">
+  <label><input name="rememberId" type="checkbox">保留身分證字號</label>
+  <label for="esb-a11y-form-1796957911769-2">使用者名稱</label>
+  <input id="esb-a11y-form-1796957911769-2" name="userName" type="password" placeholder="請輸入使用者名稱">
+  <label for="esb-a11y-form-1796957911770-3">使用者密碼</label>
+  <input id="esb-a11y-form-1796957911770-3" name="pxssword" type="password" placeholder="請輸入使用者密碼">
+  <button type="button" class="btn-main-fill" id="submit">登入</button>
+  <span>QR Code登入</span>
+  <button type="button">點擊產生QR Code</button>
+</form>
+
+<div id="duplicate-modal" class="overlay" role="dialog" hidden>
+  <p>重複登入提醒</p>
+  <button type="button" id="force-login">確定登入</button>
+  <button type="button">取消</button>
+</div>
+
+<div id="home" hidden>
+  <div role="tablist">
+    <button role="tab" aria-selected="true">存款</button>
+    <button role="tab" aria-selected="false" id="card-tab">信用卡</button>
+  </div>
+  <button type="button" id="deposit-summary">存款總覽</button>
+  <div id="pwd-popup" class="overlay" role="dialog" hidden>
+    <p>變更密碼提醒</p>
+    <button type="button" id="keep-pwd">繼續使用原密碼</button>
+    <button type="button">立即變更</button>
+  </div>
+</div>
+
+<div id="deposit-page" hidden>
+  <div role="tablist">
+    <button role="tab" aria-selected="true">臺幣</button>
+    <button role="tab" aria-selected="false" id="fr-tab">未選取 外幣</button>
+  </div>
+</div>
+
+<script>
+  const $ = (id) => document.getElementById(id)
+  const api = (path, body) => fetch('/esb' + path, { method: 'POST', body: JSON.stringify(body || {}) })
+    .then((r) => r.json())
+
+  async function doLogin(isForceLogin) {
+    const res = await api('/mib-auth-portal/cpo08/cpo08001/home/doAction', { isForceLogin })
+    if (res.resultCode === '9005') { $('duplicate-modal').hidden = false; return }
+    if (res.resultCode !== '0000') return
+    $('duplicate-modal').hidden = true
+    $('login-form').hidden = true
+    $('home').hidden = false
+    api('/mib-ctw-portal/ctwB1/ctwB1001/home/queryTWDepositAccountDetail')
+    api('/mib-ccm-portal/ccmB1/ccmB1001/home/getCardOverview')
+    setTimeout(() => { $('pwd-popup').hidden = false }, 300)
+  }
+
+  $('submit').onclick = () => doLogin(false)
+  $('force-login').onclick = () => doLogin(true)
+  $('keep-pwd').onclick = () => { $('pwd-popup').hidden = true }
+  $('card-tab').onclick = () => api('/mib-ccm-portal/ccmA1/ccmA1001/home/getCardSummary')
+  $('deposit-summary').onclick = () => { $('home').hidden = true; $('deposit-page').hidden = false }
+  $('fr-tab').onclick = () => api('/mib-ctw-portal/ctw01/ctw01001/home/queryFrDepositAccountDetail')
+</script>
+</body>
+</html>

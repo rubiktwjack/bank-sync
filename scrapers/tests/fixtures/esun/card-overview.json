@@ -1,0 +1,14 @@
+{
+  "resultCode": "0000",
+  "resultDescription": "交易成功",
+  "resultBody": {
+    "currentStatement": [
+      { "currency": "TWD", "totalAmountDue": "5000", "minimumAmountDue": "500" },
+      { "currency": "JPY", "totalAmountDue": "-", "minimumAmountDue": "-" }
+    ],
+    "currentStatementPaymentDueDate": "2026/12/21",
+    "creditCardFeePaid": false,
+    "hasAutoDebit": true,
+    "hasCreditCard": true
+  }
+}

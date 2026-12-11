@@ -105,6 +105,7 @@ npm install
 npm run scrape       # 執行爬蟲（需 .env 設定帳密 + SYNC_PASSWORD）
 npm run scrape:dry   # 測試設定
 npm run fetch-stocks # 抓取股價（讀取 data/stock-watchlist.json）
+npm test             # 爬蟲測試（tests/，玉山用 fake site 跑完整登入流程）
 ```
 
 ## 注意事項

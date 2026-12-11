@@ -1,0 +1,22 @@
+{
+  "resultCode": "0000",
+  "resultDescription": "交易成功",
+  "resultBody": {
+    "demandDeposits": {
+      "accountList": [
+        {
+          "accountNo": "0000333300003",
+          "accountType": "外幣活存",
+          "accountAlias": "外幣",
+          "realAmountList": [
+            { "currency": "USD", "amount": "10.50" },
+            { "currency": "JPY", "amount": "1000.00" },
+            { "currency": "CNY", "amount": "0.01" }
+          ]
+        }
+      ],
+      "totalDDAmountInTWD": "550"
+    },
+    "timeDeposits": { "accountList": [], "totalTDAmount": "0" }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "resultCode": "0000",
+  "resultDescription": "交易成功",
+  "resultBody": {
+    "availableCreditLimit": "90000",
+    "usedCreditLimit": "10000",
+    "totalCreditLimit": "100000",
+    "currentStatement": [
+      { "currency": "TWD", "totalAmountDue": "5000", "minimumAmountDue": "500" },
+      { "currency": "JPY", "totalAmountDue": "-", "minimumAmountDue": "-" }
+    ],
+    "currentBillingMonth": "11",
+    "currentStatementPaymentDueDate": "2026/12/21",
+    "hasCreditCard": true
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "resultCode": "0000",
+  "resultDescription": "交易成功",
+  "resultBody": {
+    "hasTWCurrencyAccount": "Y",
+    "demandDeposits": {
+      "accountList": [
+        { "accountNo": "0000111100001", "accountType": "行員活儲", "accountAlias": "測試行儲", "realAmount": "12345" },
+        { "accountNo": "0000222200002", "accountType": "臺幣綜存", "accountAlias": "測試數位", "realAmount": "67890" }
+      ],
+      "totalDDAmount": "80235"
+    },
+    "timeDeposits": { "totalTDAmount": "0" }
+  }
+}

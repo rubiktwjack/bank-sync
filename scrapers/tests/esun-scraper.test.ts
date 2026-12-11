@@ -1,0 +1,132 @@
+import { after, before, describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { chromium, type Browser, type Page } from 'playwright'
+import { EsunScraper } from '../src/banks/esun.js'
+import { ESUN_SELECTORS, matchApi, type EsunApiKey } from '../src/banks/esun-api.js'
+import type { BankCredentials } from '../src/types.js'
+
+// 用 page.route 把玉山網址導到本機的 fake-site.html 與假資料 API，不連真的網銀
+const fixtureText = (file: string) => readFileSync(new URL(`./fixtures/esun/${file}`, import.meta.url), 'utf-8')
+const FAKE_SITE = fixtureText('fake-site.html')
+const API_FIXTURES: Partial<Record<EsunApiKey, string>> = {
+  TW_DEPOSITS: fixtureText('tw-deposits.json'),
+  FR_DEPOSITS: fixtureText('fr-deposits.json'),
+  CARD_OVERVIEW: fixtureText('card-overview.json'),
+  CARD_SUMMARY: fixtureText('card-summary.json'),
+}
+
+const CREDENTIALS: BankCredentials = { username: 'fakeuser', password: 'fakepass', extra: { custid: 'A100000000' } }
+
+interface FakeSite {
+  loginBodies: Array<{ isForceLogin?: boolean }>
+  apiCalls: EsunApiKey[]
+}
+
+/** 開啟 fake 網銀；loginCodes 依序是每次登入 API 回的 resultCode（用完就重複最後一個） */
+async function openFakeSite(page: Page, loginCodes: string[]): Promise<FakeSite> {
+  const site: FakeSite = { loginBodies: [], apiCalls: [] }
+  await page.route('https://ebank.esunbank.com.tw/**', async (route) => {
+    const request = route.request()
+    const key = request.method() === 'POST' ? matchApi(request.url()) : null
+    if (!key) {
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: FAKE_SITE })
+    }
+    site.apiCalls.push(key)
+    if (key === 'LOGIN') {
+      site.loginBodies.push(JSON.parse(request.postData() ?? '{}'))
+      const code = loginCodes[Math.min(site.loginBodies.length, loginCodes.length) - 1]
+      const description = code === '0000' ? '交易成功' : '使用者密碼錯誤'
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ resultCode: code, resultDescription: description }) })
+    }
+    return route.fulfill({ contentType: 'application/json', body: API_FIXTURES[key] ?? '{}' })
+  })
+  await page.goto('https://ebank.esunbank.com.tw/')
+  return site
+}
+
+describe('玉山爬蟲（新版網銀 fake site）', () => {
+  let browser: Browser
+
+  before(async () => { browser = await chromium.launch() })
+  after(async () => { await browser.close() })
+
+  async function newPage(): Promise<Page> {
+    const context = await browser.newContext({ locale: 'zh-TW' })
+    return context.newPage()
+  }
+
+  it('Bug 再現：舊版選擇器（iframe1 內的 #loginform:custid）在新版頁面找不到，會 timeout', async () => {
+    const page = await newPage()
+    await openFakeSite(page, ['0000'])
+    const oldCustid = page.frameLocator('iframe[name="iframe1"]').locator('#loginform\\:custid')
+    await assert.rejects(oldCustid.waitFor({ timeout: 1000 }), /Timeout 1000ms exceeded/)
+    await page.context().close()
+  })
+
+  it('新版選擇器找得到三個欄位與登入按鈕，且不會誤抓 QR Code 按鈕', async () => {
+    const page = await newPage()
+    await openFakeSite(page, ['0000'])
+    const { login } = ESUN_SELECTORS
+    for (const selector of [login.idInput, login.userNameInput, login.passwordInput]) {
+      assert.equal(await page.locator(selector).count(), 1, selector)
+    }
+    assert.equal(await page.getByRole('button', { name: login.submitText, exact: true }).count(), 1)
+    await page.context().close()
+  })
+
+  it('完整流程：重複登入 → 確定登入 → 關閉變更密碼提示 → 取得台幣、外幣、信用卡', async () => {
+    const page = await newPage()
+    const site = await openFakeSite(page, ['9005', '0000'])
+    const scraper = new EsunScraper()
+
+    assert.equal(await scraper.login(page, CREDENTIALS), true)
+    assert.deepEqual(site.loginBodies.map((b) => b.isForceLogin), [false, true])
+
+    // 與 BaseScraper.run() 相同順序
+    const deposits = await scraper.scrapeDeposits()
+    const foreign = await scraper.scrapeForeignDeposits(page)
+    const cards = await scraper.scrapeCreditCards()
+
+    assert.deepEqual(deposits.map((d) => [d.accountNumber, d.balance]), [['0000111100001', 12345], ['0000222200002', 67890]])
+    assert.deepEqual(foreign.map((f) => [f.currency, f.balance]), [['USD', 10.5], ['JPY', 1000], ['CNY', 0.01]])
+    assert.equal(cards.length, 1)
+    assert.equal(cards[0].creditLimit, 100000, '有額度代表變更密碼提示已關閉、信用卡頁籤點得到')
+    assert.equal(cards[0].currentBalance, 5000)
+    await page.context().close()
+  })
+
+  it('沒有重複登入時只送一次登入', async () => {
+    const page = await newPage()
+    const site = await openFakeSite(page, ['0000'])
+    assert.equal(await new EsunScraper().login(page, CREDENTIALS), true)
+    assert.equal(site.loginBodies.length, 1)
+    await page.context().close()
+  })
+
+  it('密碼錯誤 (9003)：回傳 false，只送一次登入、不重試，也不載入首頁', async () => {
+    const page = await newPage()
+    const site = await openFakeSite(page, ['9003'])
+    assert.equal(await new EsunScraper().login(page, CREDENTIALS), false)
+    assert.equal(site.loginBodies.length, 1)
+    assert.ok(!site.apiCalls.includes('TW_DEPOSITS'))
+    await page.context().close()
+  })
+
+  it('重複登入確認後仍回 9005：回傳 false，不會無限重送', async () => {
+    const page = await newPage()
+    const site = await openFakeSite(page, ['9005'])
+    assert.equal(await new EsunScraper().login(page, CREDENTIALS), false)
+    assert.equal(site.loginBodies.length, 2)
+    await page.context().close()
+  })
+
+  it('缺身分證字號：回傳 false，完全不送登入', async () => {
+    const page = await newPage()
+    const site = await openFakeSite(page, ['0000'])
+    const noCustid: BankCredentials = { username: 'fakeuser', password: 'fakepass' }
+    assert.equal(await new EsunScraper().login(page, noCustid), false)
+    assert.equal(site.loginBodies.length, 0)
+    await page.context().close()
+  })
+})
