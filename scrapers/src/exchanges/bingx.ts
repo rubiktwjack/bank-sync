@@ -149,7 +149,6 @@ export class BingxExchange extends BaseExchange {
         currency: symbol,
         exchangeRate,
       })
-      logger.info(`[BingX] ${symbol}: ${total} (≈ NT$${Math.round(twdVal).toLocaleString()})`)
     }
 
     return balances

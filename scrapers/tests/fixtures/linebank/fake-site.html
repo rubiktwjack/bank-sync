@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="utf-8">
+<title>LINE Bank</title>
+</head>
+<body>
+<!--
+  仿 LINE Bank 友善網路銀行（accessibility.linebank.com.tw）的最小結構，只放假資料。
+  所有路徑都回這一頁，依 location.pathname 決定畫面。
+  測試可注入 window.__variant：maintenance（維護頁）、challenge（擋爬蟲頁）、modal（登入後跳確定彈窗）
+-->
+<main id="app"></main>
+<script>
+  const variant = window.__variant || ''
+  const app = document.getElementById('app')
+  const path = location.pathname
+  const params = new URLSearchParams(location.search)
+
+  // 真實網站會持續發請求：networkidle 永遠等不到
+  setInterval(() => { fetch('/api/ping').catch(() => {}) }, 200)
+
+  if (variant === 'maintenance') {
+    app.innerHTML = '<h1>系統進行維護中</h1><p>很抱歉，目前無法提供服務，請稍候再試。</p><p>服務專線：02-0000-0000</p>'
+  } else if (variant === 'challenge') {
+    document.title = 'Just a moment...'
+    app.innerHTML = '<p>Checking your browser before accessing. Ray ID 1234567890</p>'
+  } else if (path === '/login') {
+    app.innerHTML = `
+      <form onsubmit="return false">
+        <label>身分證字號 <input id="nationalId"></label>
+        <label>使用者代號 <input id="userId"></label>
+        <label>密碼 <input id="pw" type="password"></label>
+        <p id="login-error" hidden>帳號或密碼錯誤</p>
+        <button type="button" aria-label="登入友善網路銀行">登入</button>
+      </form>`
+    document.querySelector('button').onclick = () => {
+      if (document.getElementById('pw').value === 'wrongpass') {
+        document.getElementById('login-error').hidden = false
+        return
+      }
+      setTimeout(() => { location.href = '/home' }, 200)
+    }
+  } else if (path === '/home') {
+    app.innerHTML = '<h1>首頁</h1>'
+    if (variant === 'modal') {
+      app.insertAdjacentHTML('beforeend',
+        '<div id="modal" role="dialog"><p>您已在其他裝置登入</p><button type="button" aria-label="確定">確定</button></div>')
+      document.querySelector('[aria-label="確定"]').onclick = () => document.getElementById('modal').remove()
+    }
+  } else if (path === '/transaction') {
+    const queried = params.get('acct')
+    app.innerHTML = `
+      <label>帳戶 <select id="account-dropdown">
+        <option value="">請選擇帳戶</option>
+        <option value="0000-1111-2222">主帳戶 0000-1111-2222</option>
+      </select></label>
+      <button type="button">查詢</button>
+      <section id="result"></section>`
+    if (queried) document.getElementById('account-dropdown').value = queried
+    // 查詢會整頁重新載入（帶 ?acct=），結果稍後才出現
+    document.querySelector('button').onclick = () => {
+      location.href = '/transaction?acct=' + encodeURIComponent(document.getElementById('account-dropdown').value)
+    }
+    if (queried) {
+      setTimeout(() => {
+        document.getElementById('result').innerHTML = '<p>可用餘額 : NT$12,345</p><p>帳戶結餘 NT$12,345</p>'
+      }, 300)
+    }
+  }
+</script>
+</body>
+</html>

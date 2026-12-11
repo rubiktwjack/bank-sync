@@ -210,7 +210,6 @@ export class BinanceExchange extends BaseExchange {
         currency: symbol,
         exchangeRate,
       })
-      logger.info(`[Binance] ${symbol}: ${total} (≈ NT$${Math.round(twdVal).toLocaleString()})`)
     }
 
     return balances

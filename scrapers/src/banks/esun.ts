@@ -14,7 +14,7 @@ import {
   parseTwDeposits,
   timeDepositTotal,
 } from './esun-api.js'
-import { PageDiagnostics, describePage, maskDigits, pointerInterceptor } from './esun-diagnostics.js'
+import { PageDiagnostics, describePage, maskDigits, pointerInterceptor } from '../utils/page-diagnostics.js'
 
 const LOGIN_TIMEOUT = 30000
 const PAGE_TIMEOUT = 15000

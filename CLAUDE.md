@@ -105,12 +105,13 @@ npm install
 npm run scrape       # 執行爬蟲（需 .env 設定帳密 + SYNC_PASSWORD）
 npm run scrape:dry   # 測試設定
 npm run fetch-stocks # 抓取股價（讀取 data/stock-watchlist.json）
-npm test             # 爬蟲測試（tests/，玉山用 fake site 跑完整登入流程）
+npm test             # 爬蟲測試（tests/，玉山、LINE Bank 用 fake site 跑完整流程；並檢查 log 不印帳號金額）
 ```
 
 ## 注意事項
 
 - 所有敏感資料（銀行帳密、密碼）透過環境變數傳入，**絕對不要** commit 到 repo
+- repo 公開、Actions log 任何人都看得到：爬蟲 log **不可**印出帳號、金額或頁面內文（只印筆數；失敗時用 `src/utils/page-diagnostics.ts` 的遮蔽診斷），`tests/log-privacy.test.ts` 會檢查
 - `data/latest.json.enc` 進版控（已加密無安全疑慮），由 GitHub Actions 爬蟲 workflow 更新
 - commit message **不要**提及加密、GitHub Pages 等實作細節
 - `source` 欄位區分 `'scraper'`（自動抓取）和 `'manual'`（手動輸入）的資料

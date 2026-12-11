@@ -5,7 +5,7 @@ import type { Browser, Page } from 'playwright'
 import { createStealthChromium } from '../src/browser-launcher.js'
 import { EsunScraper } from '../src/banks/esun.js'
 import { ESUN_SELECTORS, matchApi, type EsunApiKey } from '../src/banks/esun-api.js'
-import { pointerInterceptor } from '../src/banks/esun-diagnostics.js'
+import { pointerInterceptor } from '../src/utils/page-diagnostics.js'
 import type { BankCredentials } from '../src/types.js'
 
 // 用 page.route 把玉山網址導到本機的 fake-site.html 與假資料 API，不連真的網銀
@@ -239,7 +239,7 @@ describe('玉山爬蟲（新版網銀 fake site）', () => {
 
     const diagnostic = warnings.find((w) => w.includes('外幣頁診斷'))
     assert.ok(diagnostic, '應該印出外幣頁診斷')
-    assert.match(diagnostic, /"sessionBlocked":true/)
+    assert.match(diagnostic, /"notices":\["無法登入"/)
     assert.match(diagnostic, /"path":"\/"/)
     assert.doesNotMatch(diagnostic, /12,?345/, '診斷不能帶出頁面上的金額')
     // 與 BaseScraper.run() 相同：外幣失敗不影響已取得的台幣與信用卡

@@ -155,7 +155,6 @@ export class BybitExchange extends BaseExchange {
         currency: symbol,
         exchangeRate,
       })
-      logger.info(`[Bybit] ${symbol}: ${total} (≈ NT$${Math.round(twdVal).toLocaleString()})`)
     }
 
     return balances

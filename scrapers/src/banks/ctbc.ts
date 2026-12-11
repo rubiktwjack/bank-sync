@@ -2,6 +2,7 @@ import type { Page } from 'playwright'
 import { BaseScraper } from '../base-scraper.js'
 import type { BankCredentials, ScrapedDeposit, ScrapedForeignDeposit, ScrapedCreditCard } from '../types.js'
 import { logger } from '../utils/logger.js'
+import { describePage } from '../utils/page-diagnostics.js'
 
 // ─── 選擇器集中管理 ───
 // 2026-02-20 透過 Chrome DevTools CDP 從真實頁面擷取驗證
@@ -127,12 +128,8 @@ export class CtbcScraper extends BaseScraper {
       break // timeout
     }
 
-    // Debug: 擷取當前頁面狀態
-    const debugUrl = page.url()
-    const debugTitle = await page.title().catch(() => 'N/A')
-    const debugText = await page.locator('body').innerText().catch(() => '')
-    const snippet = debugText.replace(/\s+/g, ' ').trim().substring(0, 300)
-    logger.error(`[中國信託] 登入後無法載入總覽頁 | URL: ${debugUrl} | Title: ${debugTitle} | Body: ${snippet}`)
+    // repo 公開：只印遮蔽過的頁面診斷，不印頁面內文
+    logger.error(`[中國信託] 登入後無法載入總覽頁，頁面診斷: ${await describePage(page)}`)
     return false
   }
 

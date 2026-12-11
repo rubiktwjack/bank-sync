@@ -159,7 +159,6 @@ export class OkxExchange extends BaseExchange {
         currency: symbol,
         exchangeRate,
       })
-      logger.info(`[OKX] ${symbol}: ${total} (≈ NT$${Math.round(twdVal).toLocaleString()})`)
     }
 
     return balances

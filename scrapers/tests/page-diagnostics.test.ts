@@ -1,7 +1,7 @@
 import { after, before, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium, type Browser, type Page } from 'playwright'
-import { PageDiagnostics, describePage, maskDigits, pointerInterceptor, snapshotPage } from '../src/banks/esun-diagnostics.js'
+import { PageDiagnostics, describePage, maskDigits, pointerInterceptor, snapshotPage } from '../src/utils/page-diagnostics.js'
 
 const PAGE = `<!DOCTYPE html><html><head><title>存款總覽 2026</title></head><body>
   <div role="tablist">
@@ -14,7 +14,7 @@ const PAGE = `<!DOCTYPE html><html><head><title>存款總覽 2026</title></head>
   <p>帳戶總額 98,765</p>
 </body></html>`
 
-describe('esun-diagnostics', () => {
+describe('page-diagnostics', () => {
   let browser: Browser
   let page: Page
 
@@ -33,7 +33,7 @@ describe('esun-diagnostics', () => {
     await page.setContent(PAGE)
     const snapshot = await snapshotPage(page)
     assert.equal(snapshot.title, '存款總覽 ####')
-    assert.equal(snapshot.sessionBlocked, false)
+    assert.deepEqual(snapshot.notices, [])
     assert.deepEqual(snapshot.tabs, ['臺幣', '外幣', '定存 # 筆(hidden)'])
     assert.equal(snapshot.dialogs.length, 1)
     assert.ok(snapshot.dialogs[0].startsWith('變更密碼提醒'))
@@ -85,9 +85,17 @@ describe('esun-diagnostics', () => {
     assert.ok(JSON.parse(await describePage(closing)).snapshotError)
   })
 
-  it('snapshotPage 偵測「無法登入」畫面', async () => {
+  it('snapshotPage 只回報出現的已知字句（無法登入、維護頁、擋爬蟲頁），不帶其他內文', async () => {
     await page.setContent('<p>您的網路銀行無法登入</p>')
-    assert.equal((await snapshotPage(page)).sessionBlocked, true)
+    assert.deepEqual((await snapshotPage(page)).notices, ['無法登入'])
+
+    await page.setContent('<p>系統進行維護中</p><p>很抱歉，目前無法提供服務，請稍候再試。王小明 您好</p>')
+    const maintenance = await snapshotPage(page)
+    assert.deepEqual(maintenance.notices, ['系統進行維護中', '請稍候再試'])
+    assert.doesNotMatch(JSON.stringify(maintenance), /王小明/, '不能帶出頁面上的其他文字')
+
+    await page.setContent('<title>Just a moment...</title><p>Checking your browser before accessing</p>')
+    assert.deepEqual((await snapshotPage(page)).notices, ['Checking your browser'])
   })
 
   it('PageDiagnostics 記錄觀察期間的整頁載入與 console 錯誤（遮數字、只留前 3 筆），dispose 後停止記錄', async () => {

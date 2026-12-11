@@ -388,7 +388,6 @@ export class SinopacScraper extends BaseScraper {
           minimumPayment: minDue,
           dueDate: cardData.dueDate,
         })
-        logger.info(`[永豐銀行] 信用卡應繳: ${totalDue}, 截止日: ${cardData.dueDate}`)
       } else {
         logger.info('[永豐銀行] 無信用卡應繳金額')
       }

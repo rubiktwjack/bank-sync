@@ -7,10 +7,20 @@ import type { ConsoleMessage, Page } from 'playwright'
  * （路徑、標題、分頁名稱、彈窗標題、事件次數），並把所有數字遮成 #，
  * 避免帳號、金額外洩。
  */
+/**
+ * 頁面上可能出現、且有助於判斷狀況的已知字句。只回報「出現了哪些」，
+ * 不輸出頁面上的自由文字（可能有姓名、帳號）。
+ */
+export const KNOWN_NOTICES = [
+  '無法登入', '系統進行維護中', '請稍候再試', '重新登入', '逾時',
+  'Access Denied', 'Just a moment', 'Checking your browser', 'captcha',
+] as const
+
 export interface PageSnapshot {
   path: string
   title: string
-  sessionBlocked: boolean
+  /** KNOWN_NOTICES 中出現在頁面上的字句 */
+  notices: string[]
   tabs: string[]
   dialogs: string[]
   hiddenContainers: number
@@ -93,7 +103,7 @@ const SNAPSHOT_SCRIPT = `(() => {
   return {
     path: location.pathname,
     title: document.title,
-    sessionBlocked: /無法登入/.test(document.body ? document.body.innerText : ''),
+    notices: ${JSON.stringify(KNOWN_NOTICES)}.filter((n) => (document.body ? document.body.innerText : '').includes(n)),
     tabs: Array.from(document.querySelectorAll('[role="tab"]')).map((t) => short(t) + (isVisible(t) ? '' : '(hidden)')),
     dialogs: Array.from(document.querySelectorAll(dialogSelector)).filter(isVisible).map(short),
     hiddenContainers: document.querySelectorAll('[inert], [aria-hidden="true"]').length,
