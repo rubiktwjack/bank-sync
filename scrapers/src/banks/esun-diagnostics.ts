@@ -14,6 +14,10 @@ export interface PageSnapshot {
   tabs: string[]
   dialogs: string[]
   hiddenContainers: number
+  /** 畫面正中央最上層的元素，以及它最外層的 position:fixed 祖先（遮罩）與裡面的按鈕 */
+  centerOverlay: { hit: string | null; overlay: string | null; text: string | null; buttons: string[] }
+  /** 看得到的 iframe（host + path 前段） */
+  iframes: string[]
 }
 
 export class PageDiagnostics {
@@ -42,13 +46,10 @@ export class PageDiagnostics {
 
   /** 一行 JSON：開始觀察後的整頁載入次數、console 錯誤、頁面快照 */
   async describe(): Promise<string> {
-    const snapshot = await snapshotPage(this.page).catch((error: unknown) => ({
-      snapshotError: maskDigits(error instanceof Error ? error.message.split('\n')[0] : String(error)),
-    }))
     return JSON.stringify({
       fullPageLoads: this.fullPageLoads,
       consoleErrors: this.errors.slice(0, 3),
-      ...snapshot,
+      ...(await safeSnapshot(this.page)),
     })
   }
 }
@@ -68,6 +69,27 @@ const SNAPSHOT_SCRIPT = `(() => {
   }
   const short = (el) => (el.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 30)
   const dialogSelector = '[role="dialog"], [role="alertdialog"], [aria-modal="true"]'
+  const describeEl = (el) => {
+    if (!el) return null
+    const cls = typeof el.className === 'string' ? el.className.trim().split(/\\s+/).filter(Boolean).slice(0, 3).join('.') : ''
+    return el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (cls ? '.' + cls : '')
+  }
+  const overlayAt = (x, y) => {
+    const hit = document.elementFromPoint(x, y)
+    let fixed = null
+    for (let n = hit; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      if (getComputedStyle(n).position === 'fixed') fixed = n
+    }
+    return {
+      hit: describeEl(hit),
+      overlay: describeEl(fixed),
+      text: fixed ? short(fixed) : null,
+      buttons: fixed ? Array.from(fixed.querySelectorAll('button, [role="button"], a')).filter(isVisible).map(short).filter(Boolean).slice(0, 8) : [],
+    }
+  }
+  const frameSource = (f) => {
+    try { const u = new URL(f.src || 'about:blank', location.href); return u.host + u.pathname.slice(0, 40) } catch (e) { return '?' }
+  }
   return {
     path: location.pathname,
     title: document.title,
@@ -75,6 +97,8 @@ const SNAPSHOT_SCRIPT = `(() => {
     tabs: Array.from(document.querySelectorAll('[role="tab"]')).map((t) => short(t) + (isVisible(t) ? '' : '(hidden)')),
     dialogs: Array.from(document.querySelectorAll(dialogSelector)).filter(isVisible).map(short),
     hiddenContainers: document.querySelectorAll('[inert], [aria-hidden="true"]').length,
+    centerOverlay: overlayAt(innerWidth / 2, innerHeight / 2),
+    iframes: Array.from(document.querySelectorAll('iframe')).filter(isVisible).map(frameSource),
   }
 })()`
 
@@ -87,5 +111,37 @@ export async function snapshotPage(page: Page): Promise<PageSnapshot> {
     title: maskDigits(raw.title),
     tabs: raw.tabs.map(maskDigits),
     dialogs: raw.dialogs.map(maskDigits),
+    centerOverlay: {
+      hit: maskNullable(raw.centerOverlay.hit),
+      overlay: maskNullable(raw.centerOverlay.overlay),
+      text: maskNullable(raw.centerOverlay.text),
+      buttons: raw.centerOverlay.buttons.map(maskDigits),
+    },
+    iframes: raw.iframes.map(maskDigits),
   }
+}
+
+function maskNullable(text: string | null): string | null {
+  return text === null ? null : maskDigits(text)
+}
+
+/** 頁面快照的一行 JSON；拿不到快照時回報錯誤而不是丟錯 */
+export async function describePage(page: Page): Promise<string> {
+  return JSON.stringify(await safeSnapshot(page))
+}
+
+async function safeSnapshot(page: Page): Promise<PageSnapshot | { snapshotError: string }> {
+  return snapshotPage(page).catch((error: unknown) => ({
+    snapshotError: maskDigits(error instanceof Error ? error.message.split('\n')[0] : String(error)),
+  }))
+}
+
+/**
+ * 從 Playwright 點擊逾時的 call log 找出「誰擋住了點擊」那一行，例如
+ * `<div class="mask">…</div> intercepts pointer events`；找不到回傳 null。數字一律遮蔽。
+ */
+export function pointerInterceptor(error: unknown): string | null {
+  if (!(error instanceof Error)) return null
+  const line = error.message.split('\n').find((l) => l.includes('intercepts pointer events'))
+  return line ? maskDigits(line.trim().replace(/^-\s*/, '')).slice(0, 200) : null
 }

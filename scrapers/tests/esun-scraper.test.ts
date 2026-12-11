@@ -151,6 +151,24 @@ describe('玉山爬蟲（新版網銀 fake site）', () => {
     }
   })
 
+  it('首頁被非 dialog 的遮罩蓋住：log 指出擋住點擊的元素與遮罩按鈕，不會整個登入失敗', async () => {
+    const page = await newPage()
+    await openFakeSite(page, ['0000'], 'home-overlay')
+    const scraper = new EsunScraper()
+
+    const warnings = await captureWarnings(async () => {
+      assert.equal(await scraper.login(page, CREDENTIALS), true, '台幣已到手，登入仍算成功')
+    })
+    const cardTab = warnings.find((w) => w.includes('無法開啟信用卡頁籤')) ?? ''
+    assert.match(cardTab, /被擋住：.*guide-mask.*intercepts pointer events/, '要看到是誰擋住，而不是等 API 逾時')
+    const homeDiagnostic = warnings.find((w) => w.includes('首頁診斷')) ?? ''
+    assert.match(homeDiagnostic, /"overlay":"div#guide-mask\.overlay\.guide-mask"/)
+    assert.match(homeDiagnostic, /"buttons":\["下一步","略過"\]/)
+    assert.match(homeDiagnostic, /歡迎使用新版網銀 #\/#/, '遮罩文字的數字要遮蔽')
+    assert.equal((await scraper.scrapeDeposits()).length, 2)
+    await page.context().close()
+  })
+
   it('外幣頁失敗（session 被作廢）：回傳空陣列，log 診斷資訊且不含金額', async () => {
     const page = await newPage()
     await openFakeSite(page, ['0000'], 'kill-session')

@@ -1,7 +1,7 @@
 import { after, before, describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { chromium, type Browser, type Page } from 'playwright'
-import { PageDiagnostics, maskDigits, snapshotPage } from '../src/banks/esun-diagnostics.js'
+import { PageDiagnostics, describePage, maskDigits, pointerInterceptor, snapshotPage } from '../src/banks/esun-diagnostics.js'
 
 const PAGE = `<!DOCTYPE html><html><head><title>存款總覽 2026</title></head><body>
   <div role="tablist">
@@ -40,6 +40,47 @@ describe('esun-diagnostics', () => {
     const texts = [snapshot.path, snapshot.title, ...snapshot.tabs, ...snapshot.dialogs]
     assert.doesNotMatch(texts.join('|'), /\d/, '快照的文字欄位不能有任何數字')
     assert.equal(typeof snapshot.hiddenContainers, 'number')
+  })
+
+  it('snapshotPage 找出蓋在畫面中央的 fixed 遮罩、裡面的按鈕，以及看得到的 iframe（數字遮蔽）', async () => {
+    await page.setContent(`<p>首頁</p>
+      <div class="tour-mask step2" style="position:fixed;inset:0;z-index:99">
+        <div class="tour-card"><p>新版導覽 2/5</p><button>下一步</button><button>略過</button><button style="display:none">隱藏</button></div>
+      </div>
+      <iframe src="https://ads.example.com/banner/123?id=9" style="width:50px;height:50px"></iframe>
+      <iframe src="https://hidden.example.com/x" style="display:none"></iframe>`)
+    const { centerOverlay, iframes } = await snapshotPage(page)
+    assert.equal(centerOverlay.overlay, 'div.tour-mask.step#')
+    assert.ok(centerOverlay.hit?.startsWith('div.tour-mask'), `hit=${centerOverlay.hit}`)
+    assert.ok(centerOverlay.text?.startsWith('新版導覽 #/#'))
+    assert.deepEqual(centerOverlay.buttons, ['下一步', '略過'])
+    assert.deepEqual(iframes, ['ads.example.com/banner/###'])
+  })
+
+  it('snapshotPage 沒有遮罩時 overlay 為 null', async () => {
+    await page.setContent('<p style="height:100vh">一般頁面</p>')
+    const { centerOverlay } = await snapshotPage(page)
+    assert.equal(centerOverlay.overlay, null)
+    assert.deepEqual(centerOverlay.buttons, [])
+  })
+
+  it('pointerInterceptor 從 Playwright call log 取出擋住點擊的那行（數字遮蔽），沒有就回 null', () => {
+    const error = new Error([
+      'locator.click: Timeout 15000ms exceeded.',
+      'Call log:',
+      '  - waiting for getByRole(\'tab\', { name: /信用卡/ }).first()',
+      '    - <div class="mask-2026">導覽 1/5</div> intercepts pointer events',
+      '  - retrying click action',
+    ].join('\n'))
+    assert.equal(pointerInterceptor(error), '<div class="mask-####">導覽 #/#</div> intercepts pointer events')
+    assert.equal(pointerInterceptor(new Error('page.waitForURL: Timeout 15000ms exceeded.')), null)
+    assert.equal(pointerInterceptor('not an error'), null)
+  })
+
+  it('describePage 頁面已關閉時回報 snapshotError 而不是丟錯', async () => {
+    const closing = await browser.newPage()
+    await closing.close()
+    assert.ok(JSON.parse(await describePage(closing)).snapshotError)
   })
 
   it('snapshotPage 偵測「無法登入」畫面', async () => {

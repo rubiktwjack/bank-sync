@@ -1,4 +1,4 @@
-import type { Page, Response } from 'playwright'
+import type { Locator, Page, Response } from 'playwright'
 import { BaseScraper } from '../base-scraper.js'
 import type { BankCredentials, ScrapedDeposit, ScrapedForeignDeposit, ScrapedCreditCard } from '../types.js'
 import { logger } from '../utils/logger.js'
@@ -14,7 +14,7 @@ import {
   parseTwDeposits,
   timeDepositTotal,
 } from './esun-api.js'
-import { PageDiagnostics, maskDigits } from './esun-diagnostics.js'
+import { PageDiagnostics, describePage, maskDigits, pointerInterceptor } from './esun-diagnostics.js'
 
 const LOGIN_TIMEOUT = 30000
 const PAGE_TIMEOUT = 15000
@@ -102,7 +102,7 @@ export class EsunScraper extends BaseScraper {
       // 用 [role=tab] + 文字找，不依賴無障礙名稱（aria-label 是「未選取 外幣」）
       const tab = page.locator('[role="tab"]').filter({ hasText: SEL.foreignTab }).first()
       await tab.waitFor({ timeout: PAGE_TIMEOUT })
-      await Promise.all([this.waitForApi(page, 'FR_DEPOSITS'), tab.click()])
+      await this.clickForApi(page, tab, 'FR_DEPOSITS')
       return parseForeignDeposits(await this.waitForCaptured('FR_DEPOSITS', PAGE_TIMEOUT))
     } catch (error) {
       logger.warn(`[玉山銀行] 外幣存款爬取失敗: ${errorMessage(error)}`)
@@ -169,10 +169,11 @@ export class EsunScraper extends BaseScraper {
     try {
       const tab = page.getByRole('tab', { name: SEL.creditCardTab }).first()
       await tab.waitFor({ timeout: PAGE_TIMEOUT })
-      await Promise.all([this.waitForApi(page, 'CARD_SUMMARY'), tab.click()])
+      await this.clickForApi(page, tab, 'CARD_SUMMARY')
       await this.waitForCaptured('CARD_SUMMARY', PAGE_TIMEOUT)
     } catch (error) {
       logger.warn(`[玉山銀行] 無法開啟信用卡頁籤: ${errorMessage(error)}`)
+      logger.warn(`[玉山銀行] 首頁診斷: ${await describePage(page)}`)
     }
   }
 
@@ -222,6 +223,17 @@ export class EsunScraper extends BaseScraper {
     }
   }
 
+  /**
+   * 點擊並等指定 API 回應。先等點擊完成：點不到時丟出的是點擊錯誤（含被誰擋住），
+   * 而不是等 API 的逾時，才看得出原因。
+   */
+  private async clickForApi(page: Page, target: Locator, key: EsunApiKey): Promise<void> {
+    const response = this.waitForApi(page, key)
+    response.catch(() => {}) // 點擊失敗時不留下 unhandled rejection
+    await target.click({ timeout: PAGE_TIMEOUT })
+    await response
+  }
+
   private waitForApi(page: Page, key: EsunApiKey, timeout = PAGE_TIMEOUT): Promise<Response> {
     return page.waitForResponse(
       (res) => res.request().method() === 'POST' && matchApi(res.url()) === key,
@@ -241,6 +253,9 @@ export class EsunScraper extends BaseScraper {
   }
 }
 
+/** 錯誤訊息只取第一行；點擊被擋住時附上擋住的元素 */
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message.split('\n')[0] : String(error)
+  const first = error instanceof Error ? error.message.split('\n')[0] : String(error)
+  const interceptor = pointerInterceptor(error)
+  return interceptor ? `${first}（被擋住：${interceptor}）` : first
 }

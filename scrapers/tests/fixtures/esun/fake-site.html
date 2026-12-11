@@ -46,6 +46,12 @@
     <button type="button" id="keep-pwd">繼續使用原密碼</button>
     <button type="button">立即變更</button>
   </div>
+  <!-- window.__variant = 'home-overlay'：全新瀏覽器第一次進首頁的導覽遮罩（不是 role=dialog，會擋住所有點擊） -->
+  <div id="guide-mask" class="overlay guide-mask" hidden>
+    <p>歡迎使用新版網銀 1/5</p>
+    <button type="button">下一步</button>
+    <button type="button" id="skip-guide">略過</button>
+  </div>
 </div>
 
 <div id="deposit-page" hidden>
@@ -73,8 +79,10 @@
     $('home').hidden = false
     api('/mib-ctw-portal/ctwB1/ctwB1001/home/queryTWDepositAccountDetail')
     api('/mib-ccm-portal/ccmB1/ccmB1001/home/getCardOverview')
-    setTimeout(() => { $('pwd-popup').hidden = false }, 300)
+    if (window.__variant === 'home-overlay') $('guide-mask').hidden = false
+    else setTimeout(() => { $('pwd-popup').hidden = false }, 300)
   }
+  $('skip-guide').onclick = () => { $('guide-mask').hidden = true }
 
   $('submit').onclick = () => doLogin(false)
   $('force-login').onclick = () => doLogin(true)
