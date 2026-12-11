@@ -79,8 +79,6 @@ export const SYNC_TARGETS = [
   { id: 'sinopac', name: '永豐銀行', icon: '🏦' },
   { id: 'linebank', name: 'LINE Bank', icon: '🏦' },
   { id: 'bingx', name: 'BingX', icon: '💰' },
-  { id: 'binance', name: 'Binance', icon: '💰' },
-  { id: 'bybit', name: 'Bybit', icon: '💰' },
   { id: 'okx', name: 'OKX', icon: '💰' },
 ] as const
 

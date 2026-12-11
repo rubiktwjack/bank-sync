@@ -7,7 +7,7 @@ import { logger } from '../utils/logger.js'
  * OKX 交易所
  * API v5: https://www.okx.com/docs-v5/en/
  *
- * 簽名跟 BingX/Binance/Bybit 不同：
+ * 簽名跟 BingX 不同：
  * - prehash = timestamp(ISO8601) + method + requestPath(+query) + body
  * - sign = Base64(HMAC_SHA256(secretKey, prehash))，非 hex
  * - 需要額外的 OK-ACCESS-PASSPHRASE header

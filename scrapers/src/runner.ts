@@ -71,7 +71,7 @@ function loadExchangeConfigs(): { exchangeId: string; credentials: ExchangeCrede
   return configs
 }
 
-/** 解析 --targets=esun,binance CLI 參數 */
+/** 解析 --targets=esun,okx CLI 參數 */
 function parseTargets(): string[] | null {
   const arg = process.argv.find(a => a.startsWith('--targets='))
   if (!arg) return null
