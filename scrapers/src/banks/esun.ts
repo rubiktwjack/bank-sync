@@ -14,6 +14,7 @@ import {
   parseTwDeposits,
   timeDepositTotal,
 } from './esun-api.js'
+import { PageDiagnostics, maskDigits } from './esun-diagnostics.js'
 
 const LOGIN_TIMEOUT = 30000
 const PAGE_TIMEOUT = 15000
@@ -92,16 +93,20 @@ export class EsunScraper extends BaseScraper {
   }
 
   async scrapeForeignDeposits(page: Page): Promise<ScrapedForeignDeposit[]> {
+    const diagnostics = new PageDiagnostics(page)
     try {
-      await page.getByRole('button', { name: SEL.depositSummaryButton, exact: true })
-        .filter({ visible: true }).first().click({ timeout: PAGE_TIMEOUT })
-      const tab = page.getByRole('tab', { name: SEL.foreignTab }).first()
+      await this.openDepositSummary(page)
+      // 用 [role=tab] + 文字找，不依賴無障礙名稱（aria-label 是「未選取 外幣」）
+      const tab = page.locator('[role="tab"]').filter({ hasText: SEL.foreignTab }).first()
       await tab.waitFor({ timeout: PAGE_TIMEOUT })
       await Promise.all([this.waitForApi(page, 'FR_DEPOSITS'), tab.click()])
       return parseForeignDeposits(await this.waitForCaptured('FR_DEPOSITS', PAGE_TIMEOUT))
     } catch (error) {
       logger.warn(`[玉山銀行] 外幣存款爬取失敗: ${errorMessage(error)}`)
+      logger.warn(`[玉山銀行] 外幣頁診斷: ${await diagnostics.describe()}`)
       return []
+    } finally {
+      diagnostics.dispose()
     }
   }
 
@@ -117,6 +122,18 @@ export class EsunScraper extends BaseScraper {
       logger.warn(`[玉山銀行] 信用卡解析失敗: ${errorMessage(error)}`)
       return []
     }
+  }
+
+  /** 點首頁看得到的「存款總覽」，並確認網址進到存款總覽頁（SPA 內切換，不能整頁重載，否則 session 會被作廢） */
+  private async openDepositSummary(page: Page): Promise<void> {
+    const button = page.getByRole('button', { name: SEL.depositSummaryButton, exact: true })
+      .filter({ visible: true }).first()
+    const buttonClass = await button.evaluate((el) => el.className, undefined, { timeout: PAGE_TIMEOUT }).catch(() => '?')
+    logger.info(`[玉山銀行] 點擊存款總覽（class="${buttonClass}"）`)
+    await button.click({ timeout: PAGE_TIMEOUT })
+    await page.waitForURL(/\/deposit-summary\//, { timeout: PAGE_TIMEOUT })
+    // 全新瀏覽器（CI）進到存款頁可能另有提示窗；已知的安全按鈕會關掉，其他只記標題
+    await this.dismissLoginPopups(page)
   }
 
   // ─── 登入流程 ───
@@ -186,7 +203,7 @@ export class EsunScraper extends BaseScraper {
     const count = await dialogs.count().catch(() => 0)
     for (let i = 0; i < count; i++) {
       const firstLine = (await dialogs.nth(i).innerText().catch(() => '')).trim().split('\n')[0]
-      logger.warn(`[玉山銀行] 有未處理的彈窗：${firstLine.slice(0, 40)}`)
+      logger.warn(`[玉山銀行] 有未處理的彈窗：${maskDigits(firstLine).slice(0, 40)}`)
     }
   }
 

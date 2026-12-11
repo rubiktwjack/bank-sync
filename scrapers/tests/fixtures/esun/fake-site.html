@@ -53,6 +53,10 @@
     <button role="tab" aria-selected="true">臺幣</button>
     <button role="tab" aria-selected="false" id="fr-tab">未選取 外幣</button>
   </div>
+  <div id="deposit-popup" class="overlay" role="dialog" hidden>
+    <p>基本資料更新提醒</p>
+    <button type="button" id="later-update">下次更新</button>
+  </div>
 </div>
 
 <script>
@@ -76,8 +80,24 @@
   $('force-login').onclick = () => doLogin(true)
   $('keep-pwd').onclick = () => { $('pwd-popup').hidden = true }
   $('card-tab').onclick = () => api('/mib-ccm-portal/ccmA1/ccmA1001/home/getCardSummary')
-  $('deposit-summary').onclick = () => { $('home').hidden = true; $('deposit-page').hidden = false }
-  $('fr-tab').onclick = () => api('/mib-ctw-portal/ctw01/ctw01001/home/queryFrDepositAccountDetail')
+  $('deposit-summary').onclick = () => {
+    // 測試可注入 window.__variant = 'kill-session'：模擬 session 被作廢（真實網站整頁重載時會出現）
+    if (window.__variant === 'kill-session') {
+      document.title = '玉山個人網路銀行 E.SUN Internet Banking'
+      document.body.innerHTML = '<p>您的網路銀行無法登入</p><p>您可能已在其他頁籤登入，帳戶餘額 12,345</p>'
+      return
+    }
+    history.pushState({}, '', '/esb/deposit/deposit-summary/tw')
+    $('home').hidden = true
+    $('deposit-page').hidden = false
+    // window.__variant = 'deposit-popup'：進存款頁後跳出蓋住分頁的提示窗
+    if (window.__variant === 'deposit-popup') $('deposit-popup').hidden = false
+  }
+  $('later-update').onclick = () => { $('deposit-popup').hidden = true }
+  $('fr-tab').onclick = () => {
+    history.pushState({}, '', '/esb/deposit/deposit-summary/fr')
+    api('/mib-ctw-portal/ctw01/ctw01001/home/queryFrDepositAccountDetail')
+  }
 </script>
 </body>
 </html>

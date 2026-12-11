@@ -1,0 +1,74 @@
+import { after, before, describe, it } from 'node:test'
+import assert from 'node:assert/strict'
+import { chromium, type Browser, type Page } from 'playwright'
+import { PageDiagnostics, maskDigits, snapshotPage } from '../src/banks/esun-diagnostics.js'
+
+const PAGE = `<!DOCTYPE html><html><head><title>存款總覽 2026</title></head><body>
+  <div role="tablist">
+    <div role="tab" aria-label=" 臺幣">臺幣</div>
+    <div role="tab" aria-label="未選取 外幣">外幣</div>
+    <div role="tab" style="display:none">定存 3 筆</div>
+  </div>
+  <div role="dialog"><p>變更密碼提醒</p><p>帳號 0000111100001 餘額 12,345</p></div>
+  <div role="dialog" style="display:none">隱藏的彈窗</div>
+  <p>帳戶總額 98,765</p>
+</body></html>`
+
+describe('esun-diagnostics', () => {
+  let browser: Browser
+  let page: Page
+
+  before(async () => {
+    browser = await chromium.launch()
+    page = await browser.newPage()
+  })
+  after(async () => { await browser.close() })
+
+  it('maskDigits 把所有數字遮成 #', () => {
+    assert.equal(maskDigits('帳號 0000111100001 餘額 12,345'), '帳號 ############# 餘額 ##,###')
+    assert.equal(maskDigits('沒有數字'), '沒有數字')
+  })
+
+  it('snapshotPage 列出分頁（標記隱藏）、只列看得到的彈窗，且數字都被遮掉', async () => {
+    await page.setContent(PAGE)
+    const snapshot = await snapshotPage(page)
+    assert.equal(snapshot.title, '存款總覽 ####')
+    assert.equal(snapshot.sessionBlocked, false)
+    assert.deepEqual(snapshot.tabs, ['臺幣', '外幣', '定存 # 筆(hidden)'])
+    assert.equal(snapshot.dialogs.length, 1)
+    assert.ok(snapshot.dialogs[0].startsWith('變更密碼提醒'))
+    const texts = [snapshot.path, snapshot.title, ...snapshot.tabs, ...snapshot.dialogs]
+    assert.doesNotMatch(texts.join('|'), /\d/, '快照的文字欄位不能有任何數字')
+    assert.equal(typeof snapshot.hiddenContainers, 'number')
+  })
+
+  it('snapshotPage 偵測「無法登入」畫面', async () => {
+    await page.setContent('<p>您的網路銀行無法登入</p>')
+    assert.equal((await snapshotPage(page)).sessionBlocked, true)
+  })
+
+  it('PageDiagnostics 記錄觀察期間的整頁載入與 console 錯誤（遮數字、只留前 3 筆），dispose 後停止記錄', async () => {
+    const diagnostics = new PageDiagnostics(page)
+    await page.setContent(PAGE)
+    await page.reload()
+    await page.evaluate(() => {
+      for (let i = 1; i <= 5; i++) console.error(`載入失敗 ${i}`)
+    })
+    const report = JSON.parse(await diagnostics.describe())
+    assert.ok(report.fullPageLoads >= 1, `fullPageLoads=${report.fullPageLoads}`)
+    assert.deepEqual(report.consoleErrors, ['載入失敗 #', '載入失敗 #', '載入失敗 #'])
+
+    diagnostics.dispose()
+    const loadsBefore = report.fullPageLoads
+    await page.reload()
+    assert.equal(JSON.parse(await diagnostics.describe()).fullPageLoads, loadsBefore)
+  })
+
+  it('頁面已關閉時 describe 不會丟錯，改回報 snapshotError', async () => {
+    const closing = await browser.newPage()
+    const diagnostics = new PageDiagnostics(closing)
+    await closing.close()
+    const report = JSON.parse(await diagnostics.describe())
+    assert.ok(report.snapshotError)
+  })
+})

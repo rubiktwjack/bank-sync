@@ -23,14 +23,20 @@ interface FakeSite {
   apiCalls: EsunApiKey[]
 }
 
-/** 開啟 fake 網銀；loginCodes 依序是每次登入 API 回的 resultCode（用完就重複最後一個） */
-async function openFakeSite(page: Page, loginCodes: string[]): Promise<FakeSite> {
+/**
+ * 開啟 fake 網銀；loginCodes 依序是每次登入 API 回的 resultCode（用完就重複最後一個）
+ * variant 會注入成 window.__variant，例如 'kill-session' 模擬點存款總覽後 session 被作廢
+ */
+async function openFakeSite(page: Page, loginCodes: string[], variant?: string): Promise<FakeSite> {
   const site: FakeSite = { loginBodies: [], apiCalls: [] }
+  const html = variant
+    ? FAKE_SITE.replace('<script>', `<script>window.__variant = ${JSON.stringify(variant)}</script>\n<script>`)
+    : FAKE_SITE
   await page.route('https://ebank.esunbank.com.tw/**', async (route) => {
     const request = route.request()
     const key = request.method() === 'POST' ? matchApi(request.url()) : null
     if (!key) {
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: FAKE_SITE })
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html })
     }
     site.apiCalls.push(key)
     if (key === 'LOGIN') {
@@ -93,6 +99,46 @@ describe('玉山爬蟲（新版網銀 fake site）', () => {
     assert.equal(cards.length, 1)
     assert.equal(cards[0].creditLimit, 100000, '有額度代表變更密碼提示已關閉、信用卡頁籤點得到')
     assert.equal(cards[0].currentBalance, 5000)
+    await page.context().close()
+  })
+
+  it('進存款頁後跳出蓋住分頁的提示窗：按「下次更新」關掉後仍取得外幣', async () => {
+    const page = await newPage()
+    const site = await openFakeSite(page, ['0000'], 'deposit-popup')
+    const scraper = new EsunScraper()
+    assert.equal(await scraper.login(page, CREDENTIALS), true)
+
+    const foreign = await scraper.scrapeForeignDeposits(page)
+    assert.deepEqual(foreign.map((f) => f.currency), ['USD', 'JPY', 'CNY'])
+    assert.equal(await page.locator('#deposit-popup').isHidden(), true, '提示窗應該已被關掉')
+    assert.equal(site.apiCalls.filter((k) => k === 'FR_DEPOSITS').length, 1)
+    assert.match(page.url(), /\/deposit-summary\/fr$/)
+    await page.context().close()
+  })
+
+  it('外幣頁失敗（session 被作廢）：回傳空陣列，log 診斷資訊且不含金額', async () => {
+    const page = await newPage()
+    await openFakeSite(page, ['0000'], 'kill-session')
+    const scraper = new EsunScraper()
+    assert.equal(await scraper.login(page, CREDENTIALS), true)
+
+    const warnings: string[] = []
+    const originalWarn = console.warn
+    console.warn = (...args: unknown[]) => { warnings.push(args.join(' ')) }
+    try {
+      assert.deepEqual(await scraper.scrapeForeignDeposits(page), [])
+    } finally {
+      console.warn = originalWarn
+    }
+
+    const diagnostic = warnings.find((w) => w.includes('外幣頁診斷'))
+    assert.ok(diagnostic, '應該印出外幣頁診斷')
+    assert.match(diagnostic, /"sessionBlocked":true/)
+    assert.match(diagnostic, /"path":"\/"/)
+    assert.doesNotMatch(diagnostic, /12,?345/, '診斷不能帶出頁面上的金額')
+    // 與 BaseScraper.run() 相同：外幣失敗不影響已取得的台幣與信用卡
+    assert.equal((await scraper.scrapeDeposits()).length, 2)
+    assert.equal((await scraper.scrapeCreditCards())[0].creditLimit, 100000)
     await page.context().close()
   })
 
